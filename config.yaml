@@ -1,0 +1,36 @@
+# RedBook-AI-Lab 配置文件
+
+# Ollama 模型配置
+# 默认模型（只是默认值，用户随时可在页面改掉）
+default_model: "llama3.1:8b"
+# Ollama 服务地址
+base_url: "http://localhost:11434"
+
+# 生成参数
+generation:
+  # 温度参数（0.0-2.0），控制随机性
+  temperature: 0.7
+  # 最大生成 token 数
+  max_tokens: 2000
+  # Top-p 采样参数
+  top_p: 0.9
+  # Top-k 采样参数
+  top_k: 40
+
+# 应用配置
+app:
+  # 页面标题
+  title: "RedBook-AI-Lab | 小红书内容智能生成平台"
+  # 页面图标（可选）
+  icon: "📝"
+  # 侧边栏默认状态
+  sidebar_state: "expanded"
+
+# 数据路径配置
+paths:
+  # 公开数据集目录
+  public_dataset: "data/public_dataset"
+  # 用户上传目录
+  user_upload: "data/user_upload"
+  # 资源文件目录
+  assets: "assets"

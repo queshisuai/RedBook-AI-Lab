@@ -292,69 +292,99 @@ def main():
                         
                         st.caption(f"{len(filtered_mimics)} / {len(mimics)} " + ("条记录" if lang == 'zh' else "records"))
             
-                        # 显示历史记录
-                        for date_key in sorted(mimics_by_date.keys(), reverse=True):
-                            date_str = date_key.strftime("%Y-%m-%d")
-                            if lang == 'zh':
-                                st.markdown(f"### {date_str}")
+                        # 先选择日期（使用日历组件），再查看该日期下的记录
+                        all_dates = sorted(mimics_by_date.keys())
+                        min_date, max_date = all_dates[0], all_dates[-1]
+                        
+                        if lang == 'zh':
+                            date_label = "选择日期查看历史"
+                            view_btn_label = "📅 查看该日期记录"
+                            no_date_msg = "请选择日期并点击上方按钮查看该日期的历史记录"
+                            empty_msg = "该日期暂无历史记录"
+                        else:
+                            date_label = "Select Date"
+                            view_btn_label = "📅 View Records on Selected Date"
+                            no_date_msg = "Please select a date and click the button above to view history"
+                            empty_msg = "No records on this date"
+                        
+                        selected_date = st.date_input(
+                            date_label,
+                            value=max_date,
+                            min_value=min_date,
+                            max_value=max_date,
+                            key="mimic_history_date_input"
+                        )
+                        
+                        confirm_key = "mimic_history_confirmed_date"
+                        if st.button(view_btn_label, key="mimic_history_view_btn"):
+                            st.session_state[confirm_key] = selected_date
+                        
+                        confirmed_date = st.session_state.get(confirm_key)
+                        if not confirmed_date:
+                            st.info(no_date_msg)
+                        else:
+                            date_mimics = mimics_by_date.get(confirmed_date, [])
+                            date_str = confirmed_date.strftime("%Y-%m-%d")
+                            
+                            if not date_mimics:
+                                st.info(empty_msg)
                             else:
                                 st.markdown(f"### {date_str}")
-                            
-                            date_mimics = mimics_by_date[date_key]
-                            for mimic in date_mimics[:20]:  # 每天最多显示20条
-                                title = mimic.product or "未命名风格仿写"
-                                time_str = mimic.created_at.strftime("%H:%M:%S") if mimic.created_at else ""
-                                content_preview = (mimic.generated_content or "")[:100].replace("\n", " ")
                                 
-                                with st.container():
-                                    col1, col2 = st.columns([3, 1])
-                                    with col1:
-                                        st.markdown(f"**{title}**")
-                                        if mimic.template:
-                                            st.caption(f"模板: {mimic.template}")
-                                        st.markdown(f"{content_preview}{'...' if len(mimic.generated_content or '') > 100 else ''}")
-                                    with col2:
-                                        st.caption(time_str)
-                                        # 查看详情按钮和删除按钮
-                                        view_key = f"view_mimic_{mimic.id}"
-                                        col_view, col_del = st.columns(2)
-                                        with col_view:
-                                            if st.button("查看" if lang == 'zh' else "View", key=f"btn_view_mimic_{mimic.id}", use_container_width=True):
-                                                st.session_state[view_key] = mimic
+                                for mimic in date_mimics[:20]:  # 仅显示选中日期（每天最多20条）
+                                    title = mimic.product or "未命名风格仿写"
+                                    time_str = mimic.created_at.strftime("%H:%M:%S") if mimic.created_at else ""
+                                    content_preview = (mimic.generated_content or "")[:100].replace("\n", " ")
+                                    
+                                    with st.container():
+                                        col1, col2 = st.columns([3, 1])
+                                        with col1:
+                                            st.markdown(f"**{title}**")
+                                            if mimic.template:
+                                                st.caption(f"模板: {mimic.template}")
+                                            st.markdown(f"{content_preview}{'...' if len(mimic.generated_content or '') > 100 else ''}")
+                                        with col2:
+                                            st.caption(time_str)
+                                            # 查看详情按钮和删除按钮
+                                            view_key = f"view_mimic_{mimic.id}"
+                                            col_view, col_del = st.columns(2)
+                                            with col_view:
+                                                if st.button("查看" if lang == 'zh' else "View", key=f"btn_view_mimic_{mimic.id}", use_container_width=True):
+                                                    st.session_state[view_key] = mimic
+                                                    st.rerun()
+                                            with col_del:
+                                                if st.button("🗑️", key=f"btn_del_mimic_{mimic.id}", use_container_width=True, help="删除" if lang == 'zh' else "Delete"):
+                                                    try:
+                                                        if delete_style_mimic(mimic.id, user["id"]):
+                                                            if lang == 'zh':
+                                                                st.success("删除成功")
+                                                            else:
+                                                                st.success("Deleted")
+                                                            st.rerun()
+                                                        else:
+                                                            if lang == 'zh':
+                                                                st.error("删除失败")
+                                                            else:
+                                                                st.error("Delete failed")
+                                                    except Exception as e:
+                                                        if lang == 'zh':
+                                                            st.error(f"删除失败: {str(e)}")
+                                                        else:
+                                                            st.error(f"Delete failed: {str(e)}")
+                                        
+                                        # 显示详情（只在点击查看后显示）
+                                        if view_key in st.session_state and st.session_state[view_key] is not None:
+                                            st.markdown("---")
+                                            st.markdown("### " + ("完整内容" if lang == 'zh' else "Full Content"))
+                                            st.markdown("#### " + ("参考笔记" if lang == 'zh' else "Reference Note"))
+                                            st.markdown(mimic.reference_note)
+                                            st.markdown("#### " + ("生成内容" if lang == 'zh' else "Generated Content"))
+                                            st.markdown(mimic.generated_content)
+                                            if st.button("关闭" if lang == 'zh' else "Close", key=f"close_mimic_{mimic.id}"):
+                                                st.session_state[view_key] = None
                                                 st.rerun()
-                                        with col_del:
-                                            if st.button("🗑️", key=f"btn_del_mimic_{mimic.id}", use_container_width=True, help="删除" if lang == 'zh' else "Delete"):
-                                                try:
-                                                    if delete_style_mimic(mimic.id, user["id"]):
-                                                        if lang == 'zh':
-                                                            st.success("删除成功")
-                                                        else:
-                                                            st.success("Deleted")
-                                                        st.rerun()
-                                                    else:
-                                                        if lang == 'zh':
-                                                            st.error("删除失败")
-                                                        else:
-                                                            st.error("Delete failed")
-                                                except Exception as e:
-                                                    if lang == 'zh':
-                                                        st.error(f"删除失败: {str(e)}")
-                                                    else:
-                                                        st.error(f"Delete failed: {str(e)}")
-                                    
-                                    # 显示详情（只在点击查看后显示）
-                                    if view_key in st.session_state and st.session_state[view_key] is not None:
+                                        
                                         st.markdown("---")
-                                        st.markdown("### " + ("完整内容" if lang == 'zh' else "Full Content"))
-                                        st.markdown("#### " + ("参考笔记" if lang == 'zh' else "Reference Note"))
-                                        st.markdown(mimic.reference_note)
-                                        st.markdown("#### " + ("生成内容" if lang == 'zh' else "Generated Content"))
-                                        st.markdown(mimic.generated_content)
-                                        if st.button("关闭" if lang == 'zh' else "Close", key=f"close_mimic_{mimic.id}"):
-                                            st.session_state[view_key] = None
-                                            st.rerun()
-                                    
-                                    st.markdown("---")
                     else:
                         if search_term:
                             if lang == 'zh':

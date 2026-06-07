@@ -28,6 +28,8 @@ TEXTS = {
         'feature_style_desc': '从现有笔记中提取风格特征，生成相同风格的原创内容。',
         'feature_evaluator_title': '智能评分',
         'feature_evaluator_desc': '10 维度自动评估生成内容的质量，提供改进建议。',
+        'feature_lover_title': '专属陪聊AI',
+        'feature_lover_desc': '8大数值系统，个性化AI伴侣，关键词触发机制。',
         # 快速开始
         'quick_start_title': '快速开始',
         'quick_start_step1': '确保 Ollama 服务正在运行（默认端口 11434）',
@@ -59,6 +61,8 @@ TEXTS = {
         'feature_style_desc': 'Extract style features from existing notes and generate original content with the same style.',
         'feature_evaluator_title': 'Smart Scoring',
         'feature_evaluator_desc': '10-dimensional automatic quality assessment with improvement suggestions.',
+        'feature_lover_title': 'Exclusive Companion AI',
+        'feature_lover_desc': '8-value system, personalized AI companion with keyword triggers.',
         # Quick start
         'quick_start_title': 'Quick Start',
         'quick_start_step1': 'Ensure Ollama service is running (default port 11434)',

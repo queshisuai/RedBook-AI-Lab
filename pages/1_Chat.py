@@ -52,10 +52,10 @@ with st.expander("📜 查看历史对话" if lang == 'zh' else "📜 View Chat 
                 else:
                     st.error(f"Clear failed: {str(e)}")
         
-        # 获取所有历史对话（按日期分组）
+        # 获取所有历史对话（按日期分组，不限制数量，显示全部）
         all_messages = db.query(ChatMessage).filter(
             ChatMessage.user_id == user["id"]
-        ).order_by(ChatMessage.created_at.desc()).limit(200).all()
+        ).order_by(ChatMessage.created_at.desc()).all()
         
         if all_messages:
             # 模式筛选
@@ -100,7 +100,7 @@ with st.expander("📜 查看历史对话" if lang == 'zh' else "📜 View Chat 
                 ]
             
             if filtered_messages:
-                # 按日期分组
+                # 按日期分组（先按日期分类，再查看该日期下的完整历史）
                 from collections import defaultdict
                 from datetime import datetime
                 messages_by_date = defaultdict(list)
@@ -110,62 +110,95 @@ with st.expander("📜 查看历史对话" if lang == 'zh' else "📜 View Chat 
                 
                 st.caption(f"{len(filtered_messages)} / {len(all_messages)} " + ("条消息" if lang == 'zh' else "messages"))
                 
-                # 显示历史记录
-                for date_key in sorted(messages_by_date.keys(), reverse=True):
-                    date_str = date_key.strftime("%Y-%m-%d")
-                    if lang == 'zh':
-                        st.markdown(f"### {date_str}")
-                    else:
-                        st.markdown(f"### {date_str}")
+                    # 先选择日期（使用日历组件）
+                all_dates = sorted(messages_by_date.keys())
+                min_date, max_date = all_dates[0], all_dates[-1]
+                if lang == 'zh':
+                    date_label = "选择日期查看历史"
+                    view_btn_label = "📅 查看该日期对话"
+                    no_date_msg = "请选择日期并点击上方按钮查看该日期的历史对话"
+                    empty_msg = "该日期暂无历史记录"
+                    day_title_tpl = "### {date_str} 的全部对话"
+                else:
+                    date_label = "Select Date"
+                    view_btn_label = "📅 View Chats on Selected Date"
+                    no_date_msg = "Please select a date and click the button above to view history"
+                    empty_msg = "No chat history on this date"
+                    day_title_tpl = "### All chats on {date_str}"
+                
+                selected_date = st.date_input(
+                    date_label,
+                    value=max_date,
+                    min_value=min_date,
+                    max_value=max_date,
+                    key="chat_history_date_input"
+                )
+                
+                # 用户确认后再显示该日期内容
+                confirm_key = "chat_history_confirmed_date"
+                if st.button(view_btn_label, key="chat_history_view_btn"):
+                    st.session_state[confirm_key] = selected_date
+                
+                confirmed_date = st.session_state.get(confirm_key)
+                if not confirmed_date:
+                    st.info(no_date_msg)
+                else:
+                    date_messages = messages_by_date.get(confirmed_date, [])
+                    date_str = confirmed_date.strftime("%Y-%m-%d")
                     
-                    date_messages = messages_by_date[date_key]
-                    for msg in date_messages[:20]:  # 每天最多显示20条
-                        mode_display = "通用对话" if msg.mode == "general" else "小红书顾问"
-                        if lang == 'en':
-                            mode_display = "General" if msg.mode == "general" else "RedBook Expert"
+                    if not date_messages:
+                        st.info(empty_msg)
+                    else:
+                        st.markdown(day_title_tpl.format(date_str=date_str))
                         
-                        role_display = "你" if msg.role == "user" else "AI"
-                        if lang == 'en':
-                            role_display = "You" if msg.role == "user" else "AI"
-                        
-                        time_str = msg.created_at.strftime("%H:%M:%S") if msg.created_at else ""
-                        with st.container():
-                            col1, col2 = st.columns([3, 1])
-                            with col1:
-                                content_preview = (msg.content or "")[:100]
-                                st.markdown(f"**{mode_display}** - **{role_display}**: {content_preview}{'...' if len(msg.content or '') > 100 else ''}")
-                            with col2:
-                                st.caption(time_str)
-                                # 删除按钮
-                                if st.button("🗑️", key=f"btn_del_msg_{msg.id}", use_container_width=True, help="删除" if lang == 'zh' else "Delete"):
-                                    try:
-                                        db_del = SessionLocal()
+                        # 显示该日期下的所有消息（使用二级折叠）
+                        for msg in date_messages:
+                            mode_display = "通用对话" if msg.mode == "general" else "小红书顾问"
+                            if lang == 'en':
+                                mode_display = "General" if msg.mode == "general" else "RedBook Expert"
+                            
+                            role_display = "你" if msg.role == "user" else "AI"
+                            if lang == 'en':
+                                role_display = "You" if msg.role == "user" else "AI"
+                            
+                            time_str = msg.created_at.strftime("%H:%M:%S") if msg.created_at else ""
+                            header = f"{time_str} | {mode_display} | {role_display}"
+                            
+                            with st.expander(header, expanded=False):
+                                col1, col2 = st.columns([4, 1])
+                                with col1:
+                                    st.markdown(msg.content or "")
+                                with col2:
+                                    st.caption(time_str)
+                                    # 删除按钮
+                                    if st.button("🗑️", key=f"btn_del_msg_{msg.id}", use_container_width=True, help="删除" if lang == 'zh' else "Delete"):
                                         try:
-                                            msg_to_del = db_del.query(ChatMessage).filter(
-                                                ChatMessage.id == msg.id,
-                                                ChatMessage.user_id == user["id"]
-                                            ).first()
-                                            if msg_to_del:
-                                                db_del.delete(msg_to_del)
-                                                db_del.commit()
-                                                if lang == 'zh':
-                                                    st.success("删除成功")
+                                            db_del = SessionLocal()
+                                            try:
+                                                msg_to_del = db_del.query(ChatMessage).filter(
+                                                    ChatMessage.id == msg.id,
+                                                    ChatMessage.user_id == user["id"]
+                                                ).first()
+                                                if msg_to_del:
+                                                    db_del.delete(msg_to_del)
+                                                    db_del.commit()
+                                                    if lang == 'zh':
+                                                        st.success("删除成功")
+                                                    else:
+                                                        st.success("Deleted")
+                                                    st.rerun()
                                                 else:
-                                                    st.success("Deleted")
-                                                st.rerun()
+                                                    if lang == 'zh':
+                                                        st.error("删除失败")
+                                                    else:
+                                                        st.error("Delete failed")
+                                            finally:
+                                                db_del.close()
+                                        except Exception as e:
+                                            if lang == 'zh':
+                                                st.error(f"删除失败: {str(e)}")
                                             else:
-                                                if lang == 'zh':
-                                                    st.error("删除失败")
-                                                else:
-                                                    st.error("Delete failed")
-                                        finally:
-                                            db_del.close()
-                                    except Exception as e:
-                                        if lang == 'zh':
-                                            st.error(f"删除失败: {str(e)}")
-                                        else:
-                                            st.error(f"Delete failed: {str(e)}")
-                            st.markdown("---")
+                                                st.error(f"Delete failed: {str(e)}")
             else:
                 if search_term:
                     if lang == 'zh':
@@ -309,9 +342,133 @@ finally:
     db.close()
 
 # ==================== 显示历史消息 ====================
-for msg in messages[1:]:  # 跳过 system 消息
-    with st.chat_message(msg["role"]):
-        st.markdown(msg["content"])
+# 添加固定高度的滚动容器样式
+st.markdown("""
+<style>
+/* 为聊天消息容器添加滚动 */
+div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stChatMessage"]) {
+    max-height: 600px;
+    overflow-y: auto;
+    padding: 10px;
+    border: 1px solid #e0e0e0;
+    border-radius: 10px;
+    background-color: #fafafa;
+    margin-bottom: 20px;
+}
+
+/* 自定义滚动条样式 */
+div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stChatMessage"])::-webkit-scrollbar {
+    width: 8px;
+}
+div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stChatMessage"])::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 10px;
+}
+div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stChatMessage"])::-webkit-scrollbar-thumb {
+    background: #888;
+    border-radius: 10px;
+}
+div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stChatMessage"])::-webkit-scrollbar-thumb:hover {
+    background: #555;
+}
+
+/* 使用更通用的选择器 */
+.main .block-container {
+    max-height: 600px;
+    overflow-y: auto;
+}
+
+/* 为聊天历史区域添加滚动容器 */
+.chat-history-scroll {
+    max-height: 600px;
+    overflow-y: auto;
+    padding: 10px;
+    border: 1px solid #e0e0e0;
+    border-radius: 10px;
+    background-color: #fafafa;
+    margin-bottom: 20px;
+    scroll-behavior: smooth;
+    cursor: pointer;
+    user-select: none;
+}
+
+</style>
+<script>
+// 自动滚动到底部
+function scrollToBottom() {
+    const chatContainer = document.querySelector('.chat-history-scroll');
+    if (chatContainer) {
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+}
+// 页面加载后滚动到底部
+window.addEventListener('load', scrollToBottom);
+// DOM更新后也滚动到底部
+setTimeout(scrollToBottom, 100);
+setTimeout(scrollToBottom, 500);
+</script>
+""", unsafe_allow_html=True)
+
+# 限制显示的聊天记录数量（只显示最近20条，避免页面过长）
+MAX_DISPLAY_MESSAGES = 20
+display_messages = messages[1:]  # 跳过 system 消息
+if len(display_messages) > MAX_DISPLAY_MESSAGES:
+    # 只显示最近的N条消息
+    display_messages = display_messages[-MAX_DISPLAY_MESSAGES:]
+    # 显示提示信息
+    if lang == 'zh':
+        st.info(f"💡 仅显示最近 {MAX_DISPLAY_MESSAGES} 条消息（共 {len(messages)-1} 条），完整历史可在上方「查看历史对话」中查看")
+    else:
+        st.info(f"💡 Showing only the latest {MAX_DISPLAY_MESSAGES} messages (total {len(messages)-1}), view full history in 'View Chat History' above")
+
+# 创建滚动容器（只在有历史消息时显示）
+hide_display = st.session_state.get("chat_display_hidden", False)
+if len(display_messages) > 0 and not hide_display:
+    # 添加清空当前显示按钮
+    col1, col2 = st.columns([3, 1])
+    with col1:
+        pass  # 占位
+    with col2:
+        if st.button("🗑️ " + ("清空当前显示" if lang == 'zh' else "Clear Display"), type="secondary", use_container_width=True, key="clear_display_chat"):
+            # 设置隐藏标记（不删除数据库）
+            st.session_state["chat_display_hidden"] = True
+            st.rerun()
+    
+    chat_container = st.container()
+    with chat_container:
+        # 使用自定义CSS类，添加唯一ID以便JavaScript操作
+        container_id = "chat-history-container"
+        st.markdown(f'<div id="{container_id}" class="chat-history-scroll">', unsafe_allow_html=True)
+        for msg in display_messages:
+            with st.chat_message(msg["role"]):
+                st.markdown(msg["content"])
+        st.markdown('</div>', unsafe_allow_html=True)
+        
+        # 添加自动滚动到底部和双击回到顶部功能
+        st.markdown("""
+        <script>
+        (function() {
+            const container = document.getElementById('chat-history-container');
+            if (container) {
+                // 立即滚动到底部
+                container.scrollTop = container.scrollHeight;
+                // 延迟滚动（确保内容加载完成）
+                setTimeout(() => {
+                    container.scrollTop = container.scrollHeight;
+                }, 100);
+                setTimeout(() => {
+                    container.scrollTop = container.scrollHeight;
+                }, 500);
+                
+            }
+        })();
+        </script>
+        """, unsafe_allow_html=True)
+elif hide_display:
+    st.info("当前聊天展示已清空，点击下方按钮即可恢复。" if lang == 'zh' else "Chat display cleared. Click below to restore.")
+    if st.button("恢复显示" if lang == 'zh' else "Restore Display", key="restore_display_chat", use_container_width=True):
+        st.session_state["chat_display_hidden"] = False
+        st.rerun()
     
 # ==================== 用户输入 + 流式输出 ====================
 if lang == 'zh':
@@ -320,6 +477,9 @@ else:
     placeholder_text = "Say something to me~"
 
 if prompt := st.chat_input(placeholder_text):
+    # 有新输入时自动恢复显示区域
+    if st.session_state.get("chat_display_hidden"):
+        st.session_state["chat_display_hidden"] = False
     messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
@@ -347,8 +507,30 @@ if prompt := st.chat_input(placeholder_text):
             for chunk in stream_chat(messages, model=st.session_state.current_model):
                 full_response += chunk
                 response_placeholder.markdown(full_response + "▌")
+                # 流式输出时自动滚动到底部
+                st.markdown("""
+                <script>
+                (function() {
+                    const container = document.querySelector('.chat-history-scroll');
+                    if (container) {
+                        container.scrollTop = container.scrollHeight;
+                    }
+                })();
+                </script>
+                """, unsafe_allow_html=True)
             
             response_placeholder.markdown(full_response)
+            # 输出完成后再次滚动到底部
+            st.markdown("""
+            <script>
+            (function() {
+                const container = document.querySelector('.chat-history-scroll');
+                if (container) {
+                    container.scrollTop = container.scrollHeight;
+                }
+            })();
+            </script>
+            """, unsafe_allow_html=True)
         except Exception as e:
             error_msg = f"生成失败: {str(e)}" if lang == 'zh' else f"Generation failed: {str(e)}"
             st.error(error_msg)

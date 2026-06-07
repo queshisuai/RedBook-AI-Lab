@@ -8,21 +8,23 @@
 
 RedBook-AI-Lab 是一个完全合规、不使用任何爬虫技术的毕业设计项目。本项目基于 Ollama 本地大模型，提供以下核心功能：
 
-- 🤖 **智能对话**：与本地大模型进行自然语言交互
+- 🤖 **智能对话**：与本地大模型进行自然语言交互，支持双模式切换
 - ✍️ **内容生成**：基于 50+ 种爆文模板，一键生成小红书风格笔记
 - 🎨 **风格仿写**：从现有笔记中提取风格特征，生成相同风格的原创内容
-- 📊 **智能评分**：10 维度自动评估生成内容的质量
+- 📊 **智能评分**：10 维度自动评估生成内容的质量，支持 A/B 测试
 - 💕 **专属陪聊AI**：8大数值系统，个性化AI伴侣
+- 📜 **历史记录**：所有功能均支持历史记录查看、搜索、删除管理
 
 **English:**
 
 RedBook-AI-Lab is a fully compliant graduation project that does not use any web scraping techniques. Based on Ollama local LLM, this project provides:
 
-- 🤖 **Intelligent Chat**: Natural language interaction with local LLM
+- 🤖 **Intelligent Chat**: Natural language interaction with local LLM, dual-mode switching
 - ✍️ **Content Generation**: Generate Xiaohongshu-style notes using 50+ viral templates
 - 🎨 **Style Mimicry**: Extract style features from existing notes and generate original content with the same style
-- 📊 **Smart Scoring**: Automatic 10-dimensional quality assessment of generated content
+- 📊 **Smart Scoring**: Automatic 10-dimensional quality assessment of generated content, A/B testing support
 - 💕 **Exclusive Companion AI**: 8-value system, personalized AI companion
+- 📜 **History Records**: All features support history viewing, searching, and deletion management
 
 ## 技术栈 / Tech Stack
 
@@ -177,6 +179,7 @@ streamlit run main.py
 **注意**：
 - 如果遇到 `streamlit` 命令未找到的错误，请使用 `py -m streamlit` 或 `python -m streamlit` 代替
 - 首次运行会自动创建数据库表，无需手动创建
+- 详细使用说明请参考 [使用文档.md](使用文档.md)
 
 ## 项目结构 / Project Structure
 
@@ -186,7 +189,10 @@ RedBook-AI-Lab/
 ├── auth.py                      # 用户认证模块
 ├── requirements.txt             # 依赖列表
 ├── config.yaml                  # 配置文件（模型名、温度等）
+├── CLAUDE.md                    # AI 助手开发约定文档
 ├── README.md                    # 项目说明
+├── 使用文档.md                   # 详细使用文档
+├── CLAUDE.md                    # AI 助手上下文文档（开发约定）
 ├── .streamlit/
 │   └── secrets.toml             # 数据库配置（Streamlit secrets）
 ├── .env                         # 数据库配置（环境变量，备选）
@@ -203,7 +209,9 @@ RedBook-AI-Lab/
 │   └── sidebar.py               # 共享侧边栏组件
 ├── db/
 │   ├── models.py                # 数据库模型（用户、聊天、笔记等）
-│   └── lover_models.py          # 陪聊AI数据库模型
+│   ├── lover_models.py          # 陪聊AI数据库模型
+│   ├── style_mimic_utils.py     # 风格仿写历史记录工具函数
+│   └── evaluation_utils.py      # 智能评分历史记录工具函数
 ├── generator/
 │   ├── __init__.py
 │   ├── templates.py             # 50种小红书爆文模板
@@ -222,12 +230,12 @@ RedBook-AI-Lab/
 │   ├── 3_Style_Mimic.py         # 风格仿写页面
 │   ├── 4_Evaluator.py           # 智能评分页面
 │   └── 7_Lover.py               # 专属陪聊AI页面
-└── prompts/
-    ├── system.txt               # 系统提示词
-    ├── generate_note.txt        # 普通爆文生成
-    ├── style_extract.txt        # 风格提取提示词
-    ├── style_mimic.txt          # 风格模仿提示词
-    └── score_10d.txt            # 10维度评分提示词
+├── prompts/                     # 提示词模板（可热编辑，无需重启）
+│   ├── system.txt               # 系统角色提示词
+│   ├── generate_note.txt        # 笔记生成提示词
+│   ├── style_extract.txt        # 风格特征提取提示词
+│   ├── style_mimic.txt          # 风格模仿提示词
+│   └── score_10d.txt            # 10维度评分提示词
 ```
 
 ## 功能说明 / Features
@@ -242,17 +250,32 @@ RedBook-AI-Lab/
   - 通用对话模式：和AI随便聊人生、段子、情感、游戏、八卦
   - 小红书爆文顾问模式：精准选题、拆爆文、涨粉避坑、趋势预测
 - 与本地大模型进行自然对话，可用于内容创作咨询、风格建议等
+- **历史记录功能**：
+  - 📜 查看所有历史对话，按日期分组显示
+  - 🔍 搜索历史记录（支持关键词搜索）
+  - 🎯 按模式筛选（全部/通用对话/小红书顾问）
+  - 🗑️ 删除单条记录或清空所有历史
 
 ### 3. 内容生成 (Generate)
 - 选择或自定义主题
 - 从 50+ 种爆文模板中选择
 - 一键生成完整的小红书风格笔记（包含标题、正文、话题标签、最佳发布时间、封面图提示词）
+- **历史记录功能**：
+  - 📜 查看所有生成记录，按日期分组显示
+  - 🔍 搜索历史记录（支持关键词搜索）
+  - 👁️ 点击"查看"按钮显示完整内容（标题、正文、标签等）
+  - 🗑️ 删除单条记录或清空所有历史
 
 ### 4. 风格仿写 (Style Mimic)
 - 输入参考笔记文本（上传文件或直接粘贴）
 - 自动提取风格特征（语气、表情、分段、句长等）
 - 基于提取的风格生成新内容
 - 支持保存为示例模板，供后续使用
+- **历史记录功能**：
+  - 📜 查看所有仿写记录，按日期分组显示
+  - 🔍 搜索历史记录（支持关键词搜索）
+  - 👁️ 点击"查看"按钮显示完整内容（参考笔记和生成内容）
+  - 🗑️ 删除单条记录或清空所有历史
 
 ### 5. 智能评分 (Evaluator)
 对生成的内容进行 10 维度评估：
@@ -269,13 +292,23 @@ RedBook-AI-Lab/
 
 支持 A/B 测试，对比两个版本的生成效果。
 
+- **历史记录功能**：
+  - 📜 查看所有评分记录，按日期分组显示
+  - 🔍 搜索历史记录（支持关键词搜索）
+  - 👁️ 点击"查看"按钮显示完整评分详情（A/B笔记和详细评分）
+  - 📊 预览显示评分A和评分B的总分（/100）
+  - 🗑️ 删除单条记录或清空所有历史
+
 ### 6. 专属陪聊AI (Lover)
 - **8大数值系统**：好感度、心动值、醋坛子、护短值、黏人值、信任度、撒娇能量、暗恋值
 - **关键词触发**：根据对话内容智能触发数值变化
 - **每日奖励**：首次登录自动获得好感度+5、黏人值+15、撒娇能量回满
-- **亲亲充电**：一键回满能量，心动+25，好感+10
 - **个性化性格**：根据数值动态调整AI性格表现
 - **长期记忆**：完整保存聊天历史，永久存储
+- **历史记录功能**：
+  - 📜 查看所有聊天记录，按日期分组显示
+  - 🔍 搜索历史记录（支持关键词搜索）
+  - 🗑️ 删除单条记录或清空所有历史
 
 ## 注意事项 / Notes
 

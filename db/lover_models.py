@@ -59,6 +59,7 @@ class Lover(Base):
     last_login = Column(DateTime, nullable=True)  # 最后登录时间
     stats = Column(JSON, default=lambda: {})  # 8大数值（JSONB）
     chat_history = Column(JSON, default=lambda: [])  # 聊天历史（JSONB）
+    learned_content = Column(JSON, default=lambda: [])  # 学习内容（JSONB，存储用户教给AI的内容）
 
 
 def init_tables():
@@ -88,6 +89,19 @@ def init_tables():
                             print("已添加 ai_name 列到 lovers 表")
                     except Exception as e:
                         print(f"添加 ai_name 列时出错（可能已存在）: {e}")
+                
+                # 检查 learned_content 列是否存在
+                if 'learned_content' not in existing_columns:
+                    try:
+                        with engine.connect() as conn:
+                            conn.execute(text("""
+                                ALTER TABLE lovers 
+                                ADD COLUMN IF NOT EXISTS learned_content JSON DEFAULT '[]';
+                            """))
+                            conn.commit()
+                            print("已添加 learned_content 列到 lovers 表")
+                    except Exception as e:
+                        print(f"添加 learned_content 列时出错（可能已存在）: {e}")
                 
                 # 检查 user_id 列是否存在（关键：关联 users.id）
                 if 'user_id' not in existing_columns:
@@ -185,7 +199,8 @@ def get_or_create_lover(user_id: int, name: str, gender: str, ai_name: str = "�
                 "create_date": lover.create_date,
                 "last_login": lover.last_login,
                 "stats": lover.stats if lover.stats else {},
-                "chat_history": lover.chat_history if lover.chat_history else []
+                "chat_history": lover.chat_history if lover.chat_history else [],
+                "learned_content": lover.learned_content if hasattr(lover, 'learned_content') and lover.learned_content else []
             }
         else:
             # 创建新记录，初始化8大数值
@@ -196,7 +211,7 @@ def get_or_create_lover(user_id: int, name: str, gender: str, ai_name: str = "�
                 "护短值": 40,
                 "黏人值": 35,
                 "信任度": 25,
-                "撒娇能量": 100,
+                "撒娇能量": 20,  # 初始值改为20
                 "暗恋值": 15
             }
             
@@ -216,13 +231,15 @@ def get_or_create_lover(user_id: int, name: str, gender: str, ai_name: str = "�
             
             return {
                 "id": new_lover.id,
+                "user_id": new_lover.user_id,  # 确保返回 user_id 字段
                 "name": new_lover.name,
                 "gender": new_lover.gender,
                 "ai_name": new_lover.ai_name if new_lover.ai_name else "小红",
                 "create_date": new_lover.create_date,
                 "last_login": new_lover.last_login,
                 "stats": new_lover.stats,
-                "chat_history": new_lover.chat_history
+                "chat_history": new_lover.chat_history,
+                "learned_content": new_lover.learned_content if hasattr(new_lover, 'learned_content') and new_lover.learned_content else []
             }
     finally:
         db.close()
@@ -252,6 +269,8 @@ def update_lover(lover_dict: dict):
             lover.ai_name = lover_dict["ai_name"]
         if "stats" in lover_dict:
             lover.stats = lover_dict["stats"]
+        if "learned_content" in lover_dict:
+            lover.learned_content = lover_dict["learned_content"]
         if "chat_history" in lover_dict:
             # 确保 chat_history 是列表格式
             chat_history = lover_dict["chat_history"]

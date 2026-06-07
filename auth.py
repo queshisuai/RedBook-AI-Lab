@@ -75,8 +75,8 @@ def login(username: str, password: str) -> bool:
         return False
     db = SessionLocal()
     try:
+        # 用户名/密码为空的校验交给前端页面处理，这里只做逻辑判断
         if not username or not password:
-            st.error("请输入用户名和密码")
             return False
         
         # bcrypt限制密码最长72字节，需要按字节截断
@@ -106,7 +106,7 @@ def login(username: str, password: str) -> bool:
                 # 验证失败时不显示具体错误，只显示通用错误信息
                 pass
         
-        st.error("用户名或密码错误")
+        # 未找到用户或密码校验失败：只返回 False，不在这里重复弹错误提示
         return False
     finally:
         db.close()

@@ -6,8 +6,26 @@
 
 import streamlit as st
 import os
+import base64
 from pathlib import Path
 from core.i18n import init_language, get_text, switch_language
+
+
+def load_icon_base64():
+    """加载图标并转换为base64"""
+    if 'icon_base64' not in st.session_state:
+        icon_path = Path("assets/icon.png")
+        if icon_path.exists():
+            try:
+                with open(icon_path, "rb") as f:
+                    icon_data = f.read()
+                    icon_base64 = base64.b64encode(icon_data).decode()
+                    st.session_state.icon_base64 = icon_base64
+            except Exception:
+                st.session_state.icon_base64 = ''
+        else:
+            st.session_state.icon_base64 = ''
+    return st.session_state.get('icon_base64', '')
 
 
 def render_sidebar(show_about: bool = True):
@@ -20,7 +38,7 @@ def render_sidebar(show_about: bool = True):
     # 隐藏 Streamlit 默认的页面导航
     st.markdown("""
     <style>
-    /* 彻底隐藏 Streamlit 默认的页面导航 */
+    /* 只隐藏 Streamlit 默认的页面导航，不影响其他内容 */
     [data-testid="stSidebarNav"],
     nav[data-testid="stSidebarNav"],
     div[data-testid="stSidebarNav"],
@@ -34,16 +52,75 @@ def render_sidebar(show_about: bool = True):
         overflow: hidden !important;
         margin: 0 !important;
         padding: 0 !important;
+        width: 0 !important;
     }
+    
+    /* 确保侧边栏内容可见 */
+    section[data-testid="stSidebar"] {
+        padding-top: 1rem !important;
+    }
+    
+    /* 确保侧边栏内容区域可见 */
+    section[data-testid="stSidebar"] > div[class*="css-"],
+    section[data-testid="stSidebar"] > div:not([data-testid="stSidebarNav"]) {
+        display: block !important;
+        visibility: visible !important;
+    }
+    
     </style>
+    <script>
+    function scrollToTop() {
+        // 滚动整个页面到顶部
+        window.scrollTo({
+            top: 0,
+            behavior: 'smooth'
+        });
+        // 也滚动主内容区域到顶部
+        const mainContent = document.querySelector('.main .block-container');
+        if (mainContent) {
+            mainContent.scrollTo({
+                top: 0,
+                behavior: 'smooth'
+            });
+        }
+        // 滚动所有可滚动容器到顶部
+        document.querySelectorAll('.chat-history-scroll').forEach(container => {
+            container.scrollTo({
+                top: 0,
+                behavior: 'smooth'
+            });
+        });
+    }
+    </script>
     """, unsafe_allow_html=True)
     
     # 初始化语言
     init_language()
     lang = st.session_state.get('language', 'zh')
     
-    # 应用标题（放在最上面）
-    st.title("📝 " + get_text('app_title'))
+    # 加载图标
+    icon_base64 = load_icon_base64()
+    icon_path = Path("assets/icon.png")
+    icon_exists = icon_path.exists()
+    
+    # 应用标题（放在最上面）- 使用图标
+    if icon_exists:
+        try:
+            # 使用HTML直接显示图标，更可靠
+            icon_base64 = load_icon_base64()
+            if icon_base64:
+                st.markdown(f"""
+                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 1rem;">
+                    <img src="data:image/png;base64,{icon_base64}" alt="Logo" style="width: 32px; height: 32px; object-fit: contain; display: block;" />
+                    <h1 style="margin: 0; font-size: 1.5rem;">{get_text('app_title')}</h1>
+                </div>
+                """, unsafe_allow_html=True)
+            else:
+                st.title("📝 " + get_text('app_title'))
+        except Exception as e:
+            st.title("📝 " + get_text('app_title'))
+    else:
+        st.title("📝 " + get_text('app_title'))
     
     st.markdown("---")
     
@@ -114,7 +191,23 @@ def render_sidebar(show_about: bool = True):
     # 关于部分（放在导航栏最下面，可选）
     if show_about:
         st.markdown("---")
-        st.markdown(f"### {get_text('about_title')}")
+        # 使用图标替换📝
+        if icon_exists:
+            try:
+                icon_base64 = load_icon_base64()
+                if icon_base64:
+                    st.markdown(f"""
+                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 0.5rem;">
+                        <img src="data:image/png;base64,{icon_base64}" alt="Logo" style="width: 20px; height: 20px; object-fit: contain; display: block;" />
+                        <h3 style="margin: 0;">{get_text('about_title')}</h3>
+                    </div>
+                    """, unsafe_allow_html=True)
+                else:
+                    st.markdown(f"### {get_text('about_title')}")
+            except Exception:
+                st.markdown(f"### {get_text('about_title')}")
+        else:
+            st.markdown(f"### {get_text('about_title')}")
         st.markdown(f"""
         {get_text('about_desc')}
         

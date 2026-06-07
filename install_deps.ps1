@@ -1,4 +1,8 @@
-# Install dependencies script (PowerShell)
+# 设置控制台编码为 UTF-8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+chcp 65001 | Out-Null
+
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "RedBook-AI-Lab 依赖安装脚本" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan

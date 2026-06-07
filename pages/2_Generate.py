@@ -46,90 +46,123 @@ def main():
     
     # 历史记录查看器
     with st.expander("📜 查看历史记录" if lang == 'zh' else "📜 View History", expanded=False):
-        try:
-            user = get_current_user()
-            if user:
-                # 清空所有历史记录按钮
+        user = get_current_user()
+        if not user:
+            st.info("登录后才能查看历史记录" if lang == 'zh' else "Please log in to view history")
+        else:
+            try:
+                db = SessionLocal()
+                # 清空按钮
                 if st.button("🗑️ " + ("清空所有历史记录" if lang == 'zh' else "Clear All History"), type="secondary"):
                     try:
-                        db = SessionLocal()
-                        try:
-                            count = db.query(Note).filter(Note.user_id == user["id"]).delete()
-                            db.commit()
-                            if lang == 'zh':
-                                st.success(f"已清空 {count} 条记录")
-                            else:
-                                st.success(f"Cleared {count} records")
-                            st.rerun()
-                        finally:
-                            db.close()
-                    except Exception as e:
+                        deleted = db.query(Note).filter(Note.user_id == user["id"]).delete()
+                        db.commit()
                         if lang == 'zh':
-                            st.error(f"清空失败: {str(e)}")
+                            st.success(f"已清空 {deleted} 条记录")
                         else:
-                            st.error(f"Clear failed: {str(e)}")
+                            st.success(f"Cleared {deleted} records")
+                        st.rerun()
+                    except Exception as clear_error:
+                        if lang == 'zh':
+                            st.error(f"清空失败：{clear_error}")
+                        else:
+                            st.error(f"Failed to clear: {clear_error}")
+                        db.rollback()
                 
-                db = SessionLocal()
-                try:
-                    notes = db.query(Note).filter(
-                        Note.user_id == user["id"]
-                    ).order_by(Note.created_at.desc()).limit(200).all()
+                notes = db.query(Note).filter(
+                    Note.user_id == user["id"]
+                ).order_by(Note.created_at.desc()).limit(200).all()
+                
+                if not notes:
+                    st.info("暂无历史记录" if lang == 'zh' else "No history yet")
+                else:
+                    search_term = st.text_input(
+                        "🔍 " + ("搜索历史记录" if lang == 'zh' else "Search History"),
+                        key="note_search",
+                        placeholder=("输入关键词搜索..." if lang == 'zh' else "Enter keywords to search...")
+                    )
                     
-                    if notes:
-                        # 搜索框
-                        search_key = "note_search"
-                        search_term = st.text_input(
-                            "🔍 " + ("搜索历史记录" if lang == 'zh' else "Search History"),
-                            key=search_key,
-                            placeholder=("输入关键词搜索..." if lang == 'zh' else "Enter keywords to search...")
+                    filtered_notes = notes
+                    if search_term:
+                        search_lower = search_term.lower()
+                        filtered_notes = [
+                            note for note in notes
+                            if (search_lower in (note.title or "").lower()
+                                or search_lower in (note.product or "").lower()
+                                or search_lower in (note.content or "").lower())
+                        ]
+                    
+                    if not filtered_notes:
+                        if search_term:
+                            st.info(f"未找到包含 '{search_term}' 的记录" if lang == 'zh' else f"No records found containing '{search_term}'")
+                        else:
+                            st.info("暂无历史记录" if lang == 'zh' else "No history yet")
+                    else:
+                        from collections import defaultdict
+                        from datetime import datetime
+                        
+                        grouped_notes = defaultdict(list)
+                        for note in filtered_notes:
+                            date_key = note.created_at.date() if note.created_at else datetime.now().date()
+                            grouped_notes[date_key].append(note)
+                        
+                        st.caption(f"{len(filtered_notes)} / {len(notes)} " + ("条记录" if lang == 'zh' else "records"))
+                        
+                        # 先选择日期（使用日历组件），再查看该日期下的记录
+                        all_dates = sorted(grouped_notes.keys())
+                        min_date, max_date = all_dates[0], all_dates[-1]
+                        
+                        if lang == 'zh':
+                            date_label = "选择日期查看历史"
+                            view_btn_label = "📅 查看该日期记录"
+                            no_date_msg = "请选择日期并点击上方按钮查看该日期的历史记录"
+                            empty_msg = "该日期暂无历史记录"
+                        else:
+                            date_label = "Select Date"
+                            view_btn_label = "📅 View Records on Selected Date"
+                            no_date_msg = "Please select a date and click the button above to view history"
+                            empty_msg = "No records on this date"
+                        
+                        selected_date = st.date_input(
+                            date_label,
+                            value=max_date,
+                            min_value=min_date,
+                            max_value=max_date,
+                            key="note_history_date_input"
                         )
                         
-                        # 过滤记录
-                        filtered_notes = notes
-                        if search_term:
-                            search_lower = search_term.lower()
-                            filtered_notes = [
-                                note for note in notes
-                                if (search_lower in (note.title or "").lower() or
-                                    search_lower in (note.product or "").lower() or
-                                    search_lower in (note.content or "").lower())
-                            ]
+                        confirm_key = "note_history_confirmed_date"
+                        if st.button(view_btn_label, key="note_history_view_btn"):
+                            st.session_state[confirm_key] = selected_date
                         
-                        if filtered_notes:
-                            # 按日期分组
-                            from collections import defaultdict
-                            from datetime import datetime
-                            notes_by_date = defaultdict(list)
-                            for note in filtered_notes:
-                                date_key = note.created_at.date() if note.created_at else datetime.now().date()
-                                notes_by_date[date_key].append(note)
+                        confirmed_date = st.session_state.get(confirm_key)
+                        if not confirmed_date:
+                            st.info(no_date_msg)
+                        else:
+                            date_notes = grouped_notes.get(confirmed_date, [])
+                            date_str = confirmed_date.strftime("%Y-%m-%d")
                             
-                            st.caption(f"{len(filtered_notes)} / {len(notes)} " + ("条记录" if lang == 'zh' else "records"))
-                            
-                            # 显示历史记录
-                            for date_key in sorted(notes_by_date.keys(), reverse=True):
-                                date_str = date_key.strftime("%Y-%m-%d")
-                                if lang == 'zh':
-                                    st.markdown(f"### {date_str}")
-                                else:
-                                    st.markdown(f"### {date_str}")
+                            if not date_notes:
+                                st.info(empty_msg)
+                            else:
+                                st.markdown(f"### {date_str}")
                                 
-                                date_notes = notes_by_date[date_key]
-                                for note in date_notes[:20]:  # 每天最多显示20条
-                                    title = note.title or (note.product or "未命名笔记")
+                                # 仅显示选中日期下的记录
+                                for note in date_notes[:20]:
+                                    title = note.title or (note.product or ("未命名笔记" if lang == 'zh' else "Untitled"))
                                     time_str = note.created_at.strftime("%H:%M:%S") if note.created_at else ""
-                                    content_preview = (note.content or "")[:100].replace("\n", " ")
+                                    preview = (note.content or "")[:120].replace("\n", " ")
                                     
                                     with st.container():
                                         col1, col2 = st.columns([3, 1])
                                         with col1:
                                             st.markdown(f"**{title}**")
                                             if note.product:
-                                                st.caption(f"商品/主题: {note.product}")
-                                            st.markdown(f"{content_preview}{'...' if len(note.content or '') > 100 else ''}")
+                                                st.caption(("商品/主题: " if lang == 'zh' else "Topic: ") + note.product)
+                                            if preview:
+                                                st.caption(preview + ("..." if len(note.content or "") > 120 else ""))
                                         with col2:
                                             st.caption(time_str)
-                                            # 查看详情按钮和删除按钮
                                             view_key = f"view_note_{note.id}"
                                             col_view, col_del = st.columns(2)
                                             with col_view:
@@ -139,146 +172,38 @@ def main():
                                             with col_del:
                                                 if st.button("🗑️", key=f"btn_del_note_{note.id}", use_container_width=True, help="删除" if lang == 'zh' else "Delete"):
                                                     try:
-                                                        db_del = SessionLocal()
-                                                        try:
-                                                            note_to_del = db_del.query(Note).filter(
-                                                                Note.id == note.id,
-                                                                Note.user_id == user["id"]
-                                                            ).first()
-                                                            if note_to_del:
-                                                                db_del.delete(note_to_del)
-                                                                db_del.commit()
-                                                                if lang == 'zh':
-                                                                    st.success("删除成功")
-                                                                else:
-                                                                    st.success("Deleted")
-                                                                st.rerun()
-                                                            else:
-                                                                if lang == 'zh':
-                                                                    st.error("删除失败")
-                                                                else:
-                                                                    st.error("Delete failed")
-                                                        finally:
-                                                            db_del.close()
-                                                    except Exception as e:
-                                                        if lang == 'zh':
-                                                            st.error(f"删除失败: {str(e)}")
+                                                        note_to_del = db.query(Note).filter(
+                                                            Note.id == note.id,
+                                                            Note.user_id == user["id"]
+                                                        ).first()
+                                                        if note_to_del:
+                                                            db.delete(note_to_del)
+                                                            db.commit()
+                                                            st.success("删除成功" if lang == 'zh' else "Deleted")
+                                                            st.rerun()
                                                         else:
-                                                            st.error(f"Delete failed: {str(e)}")
+                                                            st.error("删除失败" if lang == 'zh' else "Delete failed")
+                                                    except Exception as del_error:
+                                                        db.rollback()
+                                                        st.error(f"删除失败：{del_error}" if lang == 'zh' else f"Delete failed: {del_error}")
                                         
-                                        # 显示详情（只在点击查看后显示）
                                         if view_key in st.session_state and st.session_state[view_key] is not None:
                                             st.markdown("---")
                                             st.markdown("### " + ("完整内容" if lang == 'zh' else "Full Content"))
-                                            st.markdown(note.content)
+                                            st.markdown(note.content or "")
                                             if st.button("关闭" if lang == 'zh' else "Close", key=f"close_note_{note.id}"):
                                                 st.session_state[view_key] = None
                                                 st.rerun()
                                         
                                         st.markdown("---")
-                        else:
-                            if search_term:
-                                if lang == 'zh':
-                                    st.info(f"未找到包含 '{search_term}' 的记录")
-                                else:
-                                    st.info(f"No records found containing '{search_term}'")
-                            else:
-                                if lang == 'zh':
-                                    st.info("暂无历史记录")
-                                else:
-                                    st.info("No history yet")
-                    else:
-                        if lang == 'zh':
-                            st.info("暂无历史记录")
-                        else:
-                            st.info("No history yet")
-                finally:
-                    db.close()
-        except Exception as e:
-            pass
-        try:
-            user = get_current_user()
-            if user:
-                db = SessionLocal()
-                try:
-                    notes = db.query(Note).filter(
-                        Note.user_id == user["id"]
-                    ).order_by(Note.created_at.desc()).limit(100).all()
-                    
-                    if notes:
-                        # 搜索框
-                        search_key = "note_search"
-                        search_term = st.text_input(
-                            "🔍 " + ("搜索历史记录" if lang == 'zh' else "Search History"),
-                            key=search_key,
-                            placeholder=("输入关键词搜索..." if lang == 'zh' else "Enter keywords to search...")
-                        )
-                        
-                        # 过滤记录
-                        filtered_notes = notes
-                        if search_term:
-                            search_lower = search_term.lower()
-                            filtered_notes = [
-                                note for note in notes
-                                if (search_lower in (note.title or "").lower() or
-                                    search_lower in (note.product or "").lower() or
-                                    search_lower in (note.content or "").lower())
-                            ]
-                        
-                        if filtered_notes:
-                            st.caption(f"{len(filtered_notes)} / {len(notes)} " + ("条记录" if lang == 'zh' else "records"))
-                            
-                            for note in filtered_notes:
-                                with st.container():
-                                    col1, col2 = st.columns([3, 1])
-                                    with col1:
-                                        title = note.title or (note.product or "未命名笔记")
-                                        st.markdown(f"**{title}**")
-                                        if note.product:
-                                            st.caption(f"商品/主题: {note.product}")
-                                        if note.content:
-                                            preview = note.content[:150].replace("\n", " ")
-                                            st.caption(preview + "..." if len(note.content) > 150 else preview)
-                                    with col2:
-                                        if note.created_at:
-                                            st.caption(note.created_at.strftime("%Y-%m-%d\n%H:%M"))
-                                        
-                                        # 查看详情按钮
-                                        if st.button("查看" if lang == 'zh' else "View", key=f"view_note_{note.id}"):
-                                            st.session_state[f"view_note_{note.id}"] = note
-                                            st.rerun()
-                                    
-                                    # 显示详情（只在点击查看后显示）
-                                    view_key = f"view_note_{note.id}"
-                                    if view_key in st.session_state and st.session_state[view_key] is not None:
-                                        st.markdown("---")
-                                        st.markdown("### " + ("完整内容" if lang == 'zh' else "Full Content"))
-                                        st.markdown(note.content)
-                                        if st.button("关闭" if lang == 'zh' else "Close", key=f"close_note_{note.id}"):
-                                            st.session_state[view_key] = None
-                                            st.rerun()
-                                    
-                                    st.markdown("---")
-                        else:
-                            if search_term:
-                                if lang == 'zh':
-                                    st.info(f"未找到包含 '{search_term}' 的记录")
-                                else:
-                                    st.info(f"No records found containing '{search_term}'")
-                            else:
-                                if lang == 'zh':
-                                    st.info("暂无历史记录")
-                                else:
-                                    st.info("No history yet")
-                    else:
-                        if lang == 'zh':
-                            st.info("暂无历史记录")
-                        else:
-                            st.info("No history yet")
-                finally:
-                    db.close()
-        except Exception as e:
-            pass
+            except Exception as history_error:
+                st.error(f"加载历史记录失败：{history_error}" if lang == 'zh' else f"Failed to load history: {history_error}")
+            finally:
+                if 'db' in locals():
+                    try:
+                        db.close()
+                    except Exception:
+                        pass
     
     config = load_config()
     default_model = config.get('default_model', 'llama3.1:8b')
@@ -309,15 +234,20 @@ def main():
         # 使用 key 来保存 selectbox 的选择状态
         # 初始化：如果 selectbox_key 已存在，优先使用它（保持用户选择）
         if selectbox_key in st.session_state:
-            # 如果 selectbox 已经有值，使用它来同步 current_model
             if st.session_state[selectbox_key] in model_options:
                 st.session_state.current_model = st.session_state[selectbox_key]
+            else:
+                # key 存在但值无效，回退到默认
+                if st.session_state.current_model in model_options:
+                    st.session_state[selectbox_key] = st.session_state.current_model
+                else:
+                    st.session_state[selectbox_key] = model_options[0]
+                    st.session_state.current_model = model_options[0]
         else:
-            # 如果 selectbox 还没有值，根据 current_model 设置
             if st.session_state.current_model in model_options:
                 st.session_state[selectbox_key] = st.session_state.current_model
             else:
-                st.session_state[selectbox_key] = model_options[0]  # 默认第一个
+                st.session_state[selectbox_key] = model_options[0]
                 st.session_state.current_model = model_options[0]
         
         # 获取当前选择的索引
@@ -391,142 +321,92 @@ def main():
     # 生成按钮和重新生成按钮
     col_btn1, col_btn2 = st.columns([3, 1])
     
-    with col_btn1:
-        if lang == 'zh':
-            button_text = "🚀 立刻生成 1300–1700 字爆款笔记"
-            error_text = "填商品呀宝贝～"
-            spinner_text = "模型正在疯狂码字…15–50秒"
-        else:
-            button_text = "🚀 Generate 1300–1700 Word Viral Note Now"
-            error_text = "Please enter a product first～"
-            spinner_text = "Model is generating... 15–50 seconds"
+    if lang == 'zh':
+        button_text = "🚀 立刻生成 1300–1700 字爆款笔记"
+        error_text = "填商品呀宝贝～"
+        spinner_text = "模型正在疯狂码字…15–50秒"
+        regenerate_text = "🔄 重新生成"
+    else:
+        button_text = "🚀 Generate 1300–1700 Word Viral Note Now"
+        error_text = "Please enter a product first～"
+        spinner_text = "Model is generating... 15–50 seconds"
+        regenerate_text = "🔄 Regenerate"
+    
+    def persist_note(result_text: str, used_product: str):
+        st.session_state.last_generated = result_text
+        st.session_state.last_generated_product = used_product
+        st.session_state.last_generated_template = template_name
         
+        try:
+            user = get_current_user()
+            if not user:
+                return
+            db = SessionLocal()
+            try:
+                title = ""
+                if "【标题】" in result_text:
+                    title = result_text.split("【标题】")[1].split("\n")[0].strip()
+                else:
+                    for line in result_text.split("\n"):
+                        if "Title:" in line or "标题:" in line:
+                            title = line.split(":")[-1].strip()
+                            break
+                
+                note = Note(
+                    user_id=user["id"],
+                    title=title if title else f"{used_product} - 生成笔记",
+                    content=result_text,
+                    product=used_product
+                )
+                db.add(note)
+                db.commit()
+            except Exception as db_error:
+                db.rollback()
+                print(f"保存笔记到数据库失败: {db_error}")
+            finally:
+                db.close()
+        except Exception:
+            pass
+    
+    def run_generation(target_product: str):
+        template_to_use = template_name if template_name not in ["随机选一个", "Random Selection"] else ""
+        with st.spinner(spinner_text):
+            try:
+                result_text = generate_full_note(
+                    product=target_product,
+                    template_name=template_to_use,
+                    model=st.session_state.current_model
+                )
+                persist_note(result_text, target_product)
+                st.rerun()
+            except Exception as gen_error:
+                st.error(f"生成失败: {gen_error}" if lang == 'zh' else f"Generation failed: {gen_error}")
+                st.session_state.last_generated = None
+    
+    with col_btn1:
         if st.button(button_text, type="primary", use_container_width=True, key="generate_note_button"):
             if not product.strip():
                 st.error(error_text)
             else:
-                with st.spinner(spinner_text):
-                    try:
-                        result = generate_full_note(
-                            product=product,
-                            template_name=template_name if template_name != "随机选一个" and template_name != "Random Selection" else "",
-                            model=st.session_state.current_model
-                        )
-                        
-                        # 保存结果到会话状态
-                        st.session_state.last_generated = result
-                        st.session_state.last_generated_product = product
-                        st.session_state.last_generated_template = template_name
-                        
-                        # 保存到数据库
-                        try:
-                            user = get_current_user()
-                            if user:
-                                db = SessionLocal()
-                                try:
-                                    # 提取标题（从结果中解析）
-                                    title = ""
-                                    if "【标题】" in result:
-                                        title = result.split("【标题】")[1].split("\n")[0].strip()
-                                    elif "Title:" in result or "标题:" in result:
-                                        for line in result.split("\n"):
-                                            if "Title:" in line or "标题:" in line:
-                                                title = line.split(":")[-1].strip()
-                                                break
-                                    
-                                    note = Note(
-                                        user_id=user["id"],
-                                        title=title if title else f"{product} - 生成笔记",
-                                        content=result,
-                                        product=product
-                                    )
-                                    db.add(note)
-                                    db.commit()
-                                except Exception as db_error:
-                                    db.rollback()
-                                    # 数据库保存失败不影响使用，只记录错误
-                                    print(f"保存笔记到数据库失败: {db_error}")
-                                finally:
-                                    db.close()
-                        except Exception as e:
-                            # 保存失败不影响使用
-                            pass
-                        
-                        st.rerun()
-                        
-                    except Exception as e:
-                        st.error(f"生成失败: {str(e)}" if lang == 'zh' else f"Generation failed: {str(e)}")
-                        st.session_state.last_generated = None
+                run_generation(product.strip())
     
     with col_btn2:
-        # 如果有生成结果，显示重新生成按钮
-        if 'last_generated' in st.session_state and st.session_state.last_generated:
-            if lang == 'zh':
-                reset_text = "🔄 重新生成"
-            else:
-                reset_text = "🔄 Regenerate"
-            
-            if st.button(reset_text, use_container_width=True, key="regenerate_button"):
-                # 直接重新生成，使用相同的输入
-                if product.strip():
-                    with st.spinner(spinner_text):
-                        try:
-                            result = generate_full_note(
-                                product=product,
-                                template_name=template_name if template_name != "随机选一个" and template_name != "Random Selection" else "",
-                                model=st.session_state.current_model
-                            )
-                            
-                            # 保存结果到会话状态
-                            st.session_state.last_generated = result
-                            st.session_state.last_generated_product = product
-                            st.session_state.last_generated_template = template_name
-                            
-                            # 保存到数据库
-                            try:
-                                user = get_current_user()
-                                if user:
-                                    db = SessionLocal()
-                                    try:
-                                        # 提取标题
-                                        title = ""
-                                        if "【标题】" in result:
-                                            title = result.split("【标题】")[1].split("\n")[0].strip()
-                                        elif "Title:" in result or "标题:" in result:
-                                            for line in result.split("\n"):
-                                                if "Title:" in line or "标题:" in line:
-                                                    title = line.split(":")[-1].strip()
-                                                    break
-                                        
-                                        note = Note(
-                                            user_id=user["id"],
-                                            title=title if title else f"{product} - 生成笔记",
-                                            content=result,
-                                            product=product
-                                        )
-                                        db.add(note)
-                                        db.commit()
-                                    except Exception as db_error:
-                                        db.rollback()
-                                        print(f"保存笔记到数据库失败: {db_error}")
-                                    finally:
-                                        db.close()
-                            except Exception as e:
-                                pass
-                            
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"生成失败: {str(e)}" if lang == 'zh' else f"Generation failed: {str(e)}")
-                            st.session_state.last_generated = None
+        last_result = st.session_state.get("last_generated")
+        last_product = st.session_state.get("last_generated_product", "")
+        if last_result:
+            if st.button(regenerate_text, use_container_width=True, key="regenerate_button"):
+                target_product = product.strip() or last_product
+                if not target_product:
+                    st.error(error_text)
+                else:
+                    run_generation(target_product)
     
     # 显示生成结果
     if 'last_generated' in st.session_state and st.session_state.last_generated:
         result = st.session_state.last_generated
         
-        # 结果顶部操作栏（使用容器高度一致）
         col_result1, col_result2, col_result3 = st.columns([2, 1, 1])
         with col_result1:
-            # 使用容器包装，保持与按钮相同高度
             container = st.container()
             with container:
                 if lang == 'zh':
@@ -535,11 +415,7 @@ def main():
                     st.markdown('<div style="height: 38px; display: flex; align-items: center; padding: 0;"><span style="color: #00cc00; font-weight: 500;">✓ Generation successful!</span></div>', unsafe_allow_html=True)
         
         with col_result2:
-            if lang == 'zh':
-                clear_text = "🗑️ 清空结果"
-            else:
-                clear_text = "🗑️ Clear Result"
-            
+            clear_text = "🗑️ 清空结果" if lang == 'zh' else "🗑️ Clear Result"
             if st.button(clear_text, use_container_width=True, key="clear_result_button"):
                 st.session_state.last_generated = None
                 st.session_state.last_generated_product = None
@@ -547,22 +423,13 @@ def main():
                 st.rerun()
         
         with col_result3:
-            if lang == 'zh':
-                new_topic_text = "✨ 新主题"
-            else:
-                new_topic_text = "✨ New Topic"
-            
+            new_topic_text = "✨ 新主题" if lang == 'zh' else "✨ New Topic"
             if st.button(new_topic_text, use_container_width=True, key="new_topic_button"):
-                # 清空所有内容，包括输入框、主题和模板类型
                 st.session_state.last_generated = None
                 st.session_state.last_generated_product = None
                 st.session_state.last_generated_template = None
-                # 清空输入框（通过清空 session_state 中的 key）
-                if 'product_input' in st.session_state:
-                    del st.session_state.product_input
-                # 清空模板选择
-                if 'template_select' in st.session_state:
-                    del st.session_state.template_select
+                st.session_state.pop('product_input', None)
+                st.session_state.pop('template_select', None)
                 st.rerun()
         
         st.markdown("---")

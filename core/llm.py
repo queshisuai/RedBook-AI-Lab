@@ -17,6 +17,25 @@ except:
     DEFAULT_MODEL = "llama3.1:8b"
 
 
+def check_ollama_service() -> tuple[bool, str]:
+    """
+    检查Ollama服务是否可用
+    
+    Returns:
+        (是否可用, 错误信息)
+    """
+    try:
+        # 尝试列出模型来检查服务是否可用
+        ollama.list()
+        return True, ""
+    except Exception as e:
+        error_str = str(e)
+        if "Connection" in error_str or "connection" in error_str.lower() or "refused" in error_str.lower():
+            return False, "无法连接到Ollama服务，请确保Ollama正在运行"
+        else:
+            return False, f"检查Ollama服务时出错: {error_str}"
+
+
 def chat(messages: List[Dict[str, str]], model: Optional[str] = None) -> str:
     """
     统一调用入口，model 为 None 时用默认模型
@@ -27,20 +46,34 @@ def chat(messages: List[Dict[str, str]], model: Optional[str] = None) -> str:
             
     Returns:
         模型回复内容
+        
+    Raises:
+        Exception: 当Ollama服务不可用或调用失败时
     """
     if not model:
         model = DEFAULT_MODEL
     
-    response = ollama.chat(
-        model=model,
-        messages=messages,
-        options={
-            "temperature": 0.82,
-            "num_predict": 3072,      # 7B 安全上限 ≈ 1600汉字，14B/32B 也完全够用
-            "top_p": 0.9,
-        }
-    )
-    return response['message']['content']
+    # 直接调用模型，让ollama.chat()自己处理连接错误
+    # 移除服务检查，因为如果服务不可用，ollama.chat()会抛出异常
+    try:
+        response = ollama.chat(
+            model=model,
+            messages=messages,
+            options={
+                "temperature": 0.82,
+                "num_predict": 3072,      # 7B 安全上限 ≈ 1600汉字，14B/32B 也完全够用
+                "top_p": 0.9,
+            }
+        )
+        return response['message']['content']
+    except Exception as e:
+        error_str = str(e)
+        if "Connection" in error_str or "connection" in error_str.lower() or "refused" in error_str.lower():
+            raise Exception(f"无法连接到Ollama服务，请确保Ollama正在运行。\n\n解决方法：\n1. 启动Ollama服务\n2. 检查Ollama是否在 http://localhost:11434 运行\n3. 在终端运行: ollama serve")
+        elif "model" in error_str.lower() or "not found" in error_str.lower():
+            raise Exception(f"模型 '{model}' 不可用，请检查模型是否已下载。\n\n解决方法：\n在终端运行: ollama pull {model}")
+        else:
+            raise Exception(f"模型调用失败: {error_str}")
 
 
 def stream_chat(messages: List[Dict[str, str]], model: Optional[str] = None) -> Generator[str, None, None]:

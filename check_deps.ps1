@@ -1,4 +1,9 @@
 # 检查依赖安装脚本
+
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+chcp 65001 | Out-Null
+
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "检查依赖安装状态" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
